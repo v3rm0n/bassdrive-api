@@ -74,12 +74,17 @@ void main() {
     ]);
 
     expect(scheduleRequests, 1);
-    expect(files.length, days.length + 2);
+    expect(files.length, days.length + 3);
     final manifest = jsonDecode(files['v2/api.json']!) as Map;
     final links = {
       for (final day in days) day: '/v2/archive/${day.toLowerCase()}.json',
     };
-    expect(manifest, {...json, 'archive': links});
+    expect(manifest, {
+      ...json,
+      'archive': links,
+      'schedule': '/v2/schedule.json',
+    });
+    expect(jsonDecode(files['v2/schedule.json']!), json['schedule']);
     for (final MapEntry(key: day, value: path) in links.entries) {
       expect(jsonDecode(files[path.substring(1)]!), json['archive'][day]);
     }

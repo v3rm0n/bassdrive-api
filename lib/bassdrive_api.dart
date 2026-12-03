@@ -23,8 +23,10 @@ Future<String> generateJSON({http.Client? client}) async {
 
 Future<Map<String, String>> generateSiteFiles({http.Client? client}) async {
   final snapshot = await _scrape(client);
+  const schedulePath = 'v2/schedule.json';
   final files = {
     'api.json': const JsonEncoder.withIndent('  ').convert(snapshot.json),
+    schedulePath: jsonEncode(snapshot.json['schedule']),
   };
   final archiveLinks = <String, String>{};
   for (final MapEntry(key: day, value: archive) in snapshot.archive.entries) {
@@ -32,8 +34,11 @@ Future<Map<String, String>> generateSiteFiles({http.Client? client}) async {
     archiveLinks[day] = '/$path';
     files[path] = jsonEncode(archive);
   }
-  files['v2/api.json'] =
-      jsonEncode({...snapshot.json, 'archive': archiveLinks});
+  files['v2/api.json'] = jsonEncode({
+    ...snapshot.json,
+    'archive': archiveLinks,
+    'schedule': '/$schedulePath',
+  });
   return files;
 }
 
