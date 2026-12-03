@@ -14,27 +14,29 @@ const days = [
 ];
 
 final archiveBaseUri = Uri.http('archives.bassdrivearchive.com', '/');
+final _scheduleUri = Uri.https('www.bassdrive.com', '/');
 
-Future<String> generateJSON() async {
-  final client = http.Client();
+Future<String> generateJSON({http.Client? client}) async {
+  final requestClient = client ?? http.Client();
   final json = {};
   final archiveJson = {};
   json['live'] = 'https://bassdrive.radioca.st/stream';
   json['archive'] = archiveJson;
   json['updated'] = DateTime.timestamp().toIso8601String();
   try {
+    json['schedule'] = await _getSchedule(requestClient);
     await Future.wait(days.mapIndexed((index, day) async {
       final dayJson = {};
       archiveJson[day] = dayJson;
       final showsJson = [];
       dayJson['shows'] = showsJson;
       final showUri = archiveBaseUri.resolve('${index + 1} - $day/');
-      final shows = await getList(client, showUri);
+      final shows = await getList(requestClient, showUri);
       await Future.wait(shows.map((show) async {
         if (show.endsWith('.mp3')) {
           return;
         }
-        final episodes = await getList(client, showUri.resolve(show));
+        final episodes = await getList(requestClient, showUri.resolve(show));
         if (episodes.isNotEmpty) {
           final jsonShow = {};
           final episodesJson = [];
@@ -62,9 +64,58 @@ Future<String> generateJSON() async {
       }));
     }));
   } finally {
-    client.close();
+    if (client == null) requestClient.close();
   }
   return JsonEncoder.withIndent('  ').convert(json);
+}
+
+Future<List<Map<String, String?>>> _getSchedule(http.Client client) async {
+  final response =
+      await client.get(_scheduleUri).timeout(const Duration(seconds: 15));
+  if (response.statusCode != 200) {
+    throw http.ClientException(
+        'Bassdrive schedule returned HTTP ${response.statusCode}',
+        _scheduleUri);
+  }
+
+  final document = parse(response.bodyBytes);
+  final rows = document.querySelectorAll('#tabs ul.schedule > li');
+  if (rows.isEmpty) {
+    throw const FormatException('Bassdrive schedule contains no shows');
+  }
+
+  return rows.map((row) {
+    final title = row.querySelector('.title');
+    final location = title?.querySelector('.location');
+    final locationName = location?.text.trim();
+    location?.remove();
+    final name = title?.text.trim();
+    final href = row.querySelector('a')?.attributes['href']?.trim();
+    final times = row.querySelectorAll('local-time[datetime]');
+    if (name == null || name.isEmpty || times.length != 2) {
+      throw const FormatException('Invalid Bassdrive schedule entry');
+    }
+
+    final start = DateTime.tryParse(times.first.attributes['datetime']!);
+    final end = DateTime.tryParse(times.last.attributes['datetime']!);
+    if (start == null ||
+        end == null ||
+        !start.isUtc ||
+        !end.isUtc ||
+        !end.isAfter(start)) {
+      throw FormatException('Invalid Bassdrive schedule times for $name');
+    }
+
+    return {
+      'name': name,
+      'location': locationName == '' ? null : locationName,
+      'url': href == null || href.isEmpty
+          ? null
+          : _scheduleUri.resolve(href).toString(),
+      'start': start.toIso8601String(),
+      'end': end.toIso8601String(),
+    };
+  }).toList();
 }
 
 Future<Iterable<String>> getList(http.Client client, Uri uri) async {
