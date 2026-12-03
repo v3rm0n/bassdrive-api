@@ -5,6 +5,7 @@ on:
       - main
 permissions:
   contents: write
+concurrency: publish-api
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -27,7 +28,7 @@ jobs:
         run: dart test
 
       - name: Build
-        run: mkdir build && dart run >> build/api.json
+        run: dart run bin/bassdrive_api.dart build
 
       - name: Deploy 🚀
         uses: JamesIves/github-pages-deploy-action@v4.8.0

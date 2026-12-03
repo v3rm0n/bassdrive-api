@@ -17,19 +17,40 @@ final archiveBaseUri = Uri.http('archives.bassdrivearchive.com', '/');
 final _scheduleUri = Uri.https('www.bassdrive.com', '/');
 
 Future<String> generateJSON({http.Client? client}) async {
+  final snapshot = await _scrape(client);
+  return const JsonEncoder.withIndent('  ').convert(snapshot.json);
+}
+
+Future<Map<String, String>> generateSiteFiles({http.Client? client}) async {
+  final snapshot = await _scrape(client);
+  final files = {
+    'api.json': const JsonEncoder.withIndent('  ').convert(snapshot.json),
+  };
+  final archiveLinks = <String, String>{};
+  for (final MapEntry(key: day, value: archive) in snapshot.archive.entries) {
+    final path = 'v2/archive/${day.toLowerCase()}.json';
+    archiveLinks[day] = '/$path';
+    files[path] = jsonEncode(archive);
+  }
+  files['v2/api.json'] =
+      jsonEncode({...snapshot.json, 'archive': archiveLinks});
+  return files;
+}
+
+Future<({Map<String, Object> json, Map<String, Map<String, Object>> archive})>
+    _scrape(http.Client? client) async {
   final requestClient = client ?? http.Client();
-  final json = {};
-  final archiveJson = {};
-  json['live'] = 'https://bassdrive.radioca.st/stream';
-  json['archive'] = archiveJson;
-  json['updated'] = DateTime.timestamp().toIso8601String();
+  final archiveJson = <String, Map<String, Object>>{};
+  final json = <String, Object>{
+    'live': 'https://bassdrive.radioca.st/stream',
+    'archive': archiveJson,
+    'updated': DateTime.timestamp().toIso8601String(),
+  };
   try {
     json['schedule'] = await _getSchedule(requestClient);
     await Future.wait(days.mapIndexed((index, day) async {
-      final dayJson = {};
-      archiveJson[day] = dayJson;
-      final showsJson = [];
-      dayJson['shows'] = showsJson;
+      final showsJson = <Map<String, Object>>[];
+      archiveJson[day] = {'shows': showsJson};
       final showUri = archiveBaseUri.resolve('${index + 1} - $day/');
       final shows = await getList(requestClient, showUri);
       await Future.wait(shows.map((show) async {
@@ -38,7 +59,7 @@ Future<String> generateJSON({http.Client? client}) async {
         }
         final episodes = await getList(requestClient, showUri.resolve(show));
         if (episodes.isNotEmpty) {
-          final jsonShow = {};
+          final jsonShow = <String, Object>{};
           final episodesJson = [];
           jsonShow['episodes'] = episodesJson;
           final showName = show.substring(0, show.length - 1);
@@ -66,7 +87,7 @@ Future<String> generateJSON({http.Client? client}) async {
   } finally {
     if (client == null) requestClient.close();
   }
-  return JsonEncoder.withIndent('  ').convert(json);
+  return (json: json, archive: archiveJson);
 }
 
 Future<List<Map<String, String?>>> _getSchedule(http.Client client) async {

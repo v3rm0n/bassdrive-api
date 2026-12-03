@@ -6,9 +6,11 @@ import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('generate includes published slots and the existing archive', () async {
+  test('both versions publish the same schedule and archive', () async {
+    var scheduleRequests = 0;
     final client = MockClient((request) async {
       if (request.url.host == 'www.bassdrive.com') {
+        scheduleRequests++;
         return http.Response(
             '''
           <meta charset="utf-8">
@@ -47,7 +49,8 @@ void main() {
     });
     addTearDown(client.close);
 
-    final json = jsonDecode(await generateJSON(client: client)) as Map;
+    final files = await generateSiteFiles(client: client);
+    final json = jsonDecode(files['api.json']!) as Map;
     expect(json['live'], 'https://bassdrive.radioca.st/stream');
     expect(DateTime.parse(json['updated'] as String).isUtc, isTrue);
     expect(json['archive'].keys, orderedEquals(days));
@@ -69,6 +72,17 @@ void main() {
         'end': '2026-07-13T14:00:00.000Z',
       },
     ]);
+
+    expect(scheduleRequests, 1);
+    expect(files.length, days.length + 2);
+    final manifest = jsonDecode(files['v2/api.json']!) as Map;
+    final links = {
+      for (final day in days) day: '/v2/archive/${day.toLowerCase()}.json',
+    };
+    expect(manifest, {...json, 'archive': links});
+    for (final MapEntry(key: day, value: path) in links.entries) {
+      expect(jsonDecode(files[path.substring(1)]!), json['archive'][day]);
+    }
   });
 
   test('generate fails if the schedule is missing', () async {
